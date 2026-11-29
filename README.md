@@ -212,8 +212,8 @@ pytest
 - [x] Modalità filter e strict
 - [x] Redazione PII deterministica con gestione delle corrispondenze sovrapposte
 - [x] Pipeline end-to-end con `guard_chunks` e `GuardResult`
-- [ ] CLI per ispezione locale
-- [ ] CI su GitHub Actions
+- [x] CLI per ispezione locale
+- [x] CI su GitHub Actions
 
 ## Licenza
 
