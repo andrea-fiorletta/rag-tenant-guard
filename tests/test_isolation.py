@@ -74,7 +74,7 @@ def test_raises_on_unauthorized_scope_in_strict_mode() -> None:
 
 
 def test_empty_chunks_returns_empty_results() -> None:
-    context = (TenantContext(tenant_id="tenant_a"),)
+    context = TenantContext(tenant_id="tenant_a")
     chunks: list[DocumentChunk] = []
     allowed, blocked = enforce_tenant_isolation(context, chunks)
     assert allowed == ()
