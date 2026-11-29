@@ -2,99 +2,104 @@
 
 <div align="center">
 
-**Il fail-closed gate per RAG multi-tenant.**
+**Un confine deterministico per pipeline RAG multi-tenant.**
 
-Isola i tenant, valida gli scope e impedisce che dati del posto sbagliato
-raggiungano il prompt dell'LLM.
+Filtra i chunk per tenant e scope e, per impostazione predefinita, maschera alcuni
+pattern di dati sensibili prima che i contenuti raggiungano il prompt dell'LLM.
 
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![Zero dependencies](https://img.shields.io/badge/dependencies-0-6E40C9?style=for-the-badge)](pyproject.toml)
 [![Mypy strict](https://img.shields.io/badge/mypy-strict-00A3E0?style=for-the-badge)](pyproject.toml)
+[![CI](https://github.com/andrea-fiorletta/rag-tenant-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/andrea-fiorletta/rag-tenant-guard/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22C55E?style=for-the-badge)](LICENSE)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=700&size=22&duration=3000&pause=700&color=64FFDA&center=true&vCenter=true&width=760&lines=Tenant+A...+Tenant+B...+Zero+leakage.;Scope+validato+prima+del+prompt.;RAG+multi-tenant%2C+per+d+e+s+i+g+n.">
-  <img alt="rag-tenant-guard: zero cross-tenant leakage" src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=700&size=22&duration=3000&pause=700&color=0F766E&center=true&vCenter=true&width=760&lines=Tenant+A...+Tenant+B...+Zero+leakage.;Scope+validato+prima+del+prompt.;RAG+multi-tenant%2C+per+d+e+s+i+g+n.">
+  <source media="(prefers-color-scheme: dark)" srcset="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=700&size=22&duration=3000&pause=700&color=64FFDA&center=true&vCenter=true&width=760&lines=Tenant+mismatch%3F+Reject.;Scope+validato+prima+del+prompt.;PII+redacted+before+the+LLM.;RAG+multi-tenant%2C+by+design.">
+  <img alt="rag-tenant-guard: tenant and scope filtering with PII redaction" src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=700&size=22&duration=3000&pause=700&color=0F766E&center=true&vCenter=true&width=760&lines=Tenant+mismatch%3F+Reject.;Scope+validato+prima+del+prompt.;PII+redacted+before+the+LLM.;RAG+multi-tenant%2C+by+design.">
 </picture>
 
 </div>
 
 ---
 
-## Perché esiste
+## Perché usarlo
 
-Nei sistemi RAG multi-tenant, un filtro non correttamente applicato può combinare
-chunk privati di tenant diversi nello stesso contesto.
-
-`rag-tenant-guard` mette una barriera deterministica tra retriever e LLM:
+In una pipeline RAG multi-tenant, i risultati del retriever vanno verificati prima
+di inserirli nel contesto dell'LLM. `rag-tenant-guard` controlla ogni chunk,
+esclude quelli che non appartengono al tenant o allo scope autorizzato e redige
+alcuni pattern sensibili dai chunk ammessi.
 
 ```mermaid
-%%{init: {'theme':'base','themeVariables': {'primaryColor':'#111827','primaryTextColor':'#F8FAFC','primaryBorderColor':'#64FFDA','lineColor':'#64FFDA','secondaryColor':'#0F766E','tertiaryColor':'#1E293B','fontFamily':'monospace'}}}%%
 flowchart LR
-    A([Vector DB]) -->|chunk recuperati| B{Guarda il tenant}
-    B -->|ID diverso| X[Reject]
-    B -->|ID uguale| C{Scope autorizzato?}
+    A([Vector store]) -->|chunk recuperati| B{Tenant corretto?}
+    B -->|No| X[Escluso]
+    B -->|Sì| C{Scope autorizzato?}
     C -->|No| X
-    C -->|Si| D([Contesto sicuro])
-    D --> E([LLM / Prompt])
-
-    X -.->|blocked_count| R[Audit]
-
-    style A fill:#1E293B,stroke:#94A3B8,color:#F8FAFC
-    style B fill:#7C3AED,stroke:#C4B5FD,color:#FFFFFF
-    style C fill:#7C3AED,stroke:#C4B5FD,color:#FFFFFF
-    style D fill:#0F766E,stroke:#5EEAD4,color:#FFFFFF
-    style E fill:#0F766E,stroke:#5EEAD4,color:#FFFFFF
-    style X fill:#991B1B,stroke:#FCA5A5,color:#FFFFFF
-    style R fill:#334155,stroke:#94A3B8,color:#F8FAFC
+    C -->|Sì| P[Redazione PII]
+    P --> D([GuardResult])
+    D --> E([Prompt LLM])
+    X -.->|blocked_count| R[Audit applicativo]
+    P -.->|redactions_count| R
 ```
 
-<div align="center">
+Il pacchetto è un controllo nel flusso applicativo: va applicato ai risultati del
+retriever prima di costruire il prompt. Non sostituisce autorizzazione, sicurezza
+del vector store, controlli sugli altri dati inviati al modello o verifiche
+operative della pipeline.
 
-`NON PASSA` &#8594; Tenant mismatch &nbsp;&nbsp;|&nbsp;&nbsp; `NON PASSA` &#8594; Scope mancante o non autorizzato
+## Funzionalità
 
-</div>
-
----
-
-## Cosa garantisce
-
-| Protezione | Comportamento |
+| Controllo | Comportamento |
 |---|---|
-| Isolamento tenant | Il `chunk.tenant_id` deve essere identico al `TenantContext.tenant_id` |
-| Identità valida | Tenant vuoti o circondati da spazi vengono rifiutati |
-| Isolamento scope | Quando `allowed_scopes` è configurato, il metadata `scope` deve essere presente e autorizzato |
-| Modalità filter | Restituisce i chunk ammessi e conta quelli bloccati |
-| Modalità strict | Interrompe al primo chunk che viola tenant o scope |
-| Modelli protetti | I dataclass usano `frozen=True` e `slots=True` |
-| Zero dipendenze | Nessuna libreria runtime esterna |
+| Isolamento tenant | Il `tenant_id` di ogni chunk deve corrispondere a quello del `TenantContext`. |
+| Validazione tenant | Il tenant del contesto non può essere vuoto o avere spazi iniziali/finali. |
+| Scope | Se `allowed_scopes` non è vuoto, `metadata["scope"]` deve essere presente e autorizzato. |
+| Modalità filter | Esclude i chunk non validi e li conta in `blocked_count`. |
+| Modalità strict | Solleva `TenantIsolationError` al primo chunk non valido. |
+| Redazione PII | Sostituisce email, alcuni formati di API key e sequenze simili a carte di credito. |
+| Dipendenze runtime | Nessuna dipendenza esterna. |
 
----
+La redazione è basata su pattern, non è un rilevatore completo di dati sensibili:
+può non riconoscere formati diversi e non verifica che un numero individuato sia
+una carta valida. `redactions_count` conta le occorrenze redatte nei soli chunk
+autorizzati.
 
-## Quickstart
+## Installazione
 
-### Installazione
+Il pacchetto richiede Python 3.12 o successivo. Clona il repository e installalo
+in modalità editable:
 
 ```bash
 git clone https://github.com/andrea-fiorletta/rag-tenant-guard.git
 cd rag-tenant-guard
-
 python -m venv .venv
-.venv\Scripts\activate
-python -m pip install -e .
 ```
 
-Su macOS o Linux:
+Attiva l'ambiente virtuale:
+
+```powershell
+# Windows PowerShell
+.venv\Scripts\Activate.ps1
+```
 
 ```bash
+# macOS / Linux
 source .venv/bin/activate
 ```
 
-### Filter mode
+Poi installa il progetto:
+
+```bash
+python -m pip install -e .
+```
+
+## Esempio rapido
+
+`guard_chunks` verifica tenant e scope prima di redigere i chunk autorizzati.
+L'oggetto restituito contiene i chunk ammessi e i conteggi delle decisioni:
 
 ```python
-from rag_tenant_guard.isolation import enforce_tenant_isolation
-from rag_tenant_guard.models import DocumentChunk, TenantContext
+from rag_tenant_guard import DocumentChunk, TenantContext, guard_chunks
 
 context = TenantContext(
     tenant_id="tenant-acme",
@@ -105,7 +110,7 @@ chunks = (
     DocumentChunk(
         chunk_id="chunk-01",
         tenant_id="tenant-acme",
-        content="Il rollout è previsto per lunedì.",
+        content="Contatta alice@acme.com per il rollout.",
         metadata={"scope": "internal"},
         score=0.94,
     ),
@@ -118,191 +123,98 @@ chunks = (
     ),
 )
 
-allowed, blocked_count = enforce_tenant_isolation(context, chunks)
+result = guard_chunks(context, chunks)
 
-assert len(allowed) == 1
-assert blocked_count == 1
+assert len(result.allowed_chunks) == 1
+assert result.blocked_count == 1
+assert result.redactions_count == 1
+assert result.allowed_chunks[0].content == (
+    "Contatta [REDACTED_EMAIL] per il rollout."
+)
 ```
 
-### Strict mode
+Usa `result.allowed_chunks` per costruire il contesto da inviare all'LLM. I chunk
+originali non vengono modificati.
+
+## Modalità di utilizzo
+
+Per impostazione predefinita, `guard_chunks` filtra i chunk e redige le PII:
 
 ```python
-from rag_tenant_guard.isolation import enforce_tenant_isolation
-from rag_tenant_guard.models import (
-    DocumentChunk,
-    TenantContext,
-    TenantIsolationError,
-)
+result = guard_chunks(context, chunks)
+```
 
+Puoi disattivare la redazione oppure interrompere l'elaborazione al primo
+chunk non autorizzato:
+
+```python
+result = guard_chunks(context, chunks, redact=False)
+result = guard_chunks(context, chunks, strict=True)
+```
+
+In modalità strict viene sollevata `TenantIsolationError`. Il messaggio indica
+l'ID del chunk e il motivo del rifiuto, senza includere il contenuto né l'ID del
+tenant estraneo.
+
+Se `allowed_scopes` è vuoto, il controllo scope è disabilitato. Per applicare
+una policy di scope, passa l'insieme degli scope consentiti:
+
+```python
 context = TenantContext(
     tenant_id="tenant-acme",
     allowed_scopes=frozenset({"public"}),
 )
-
-try:
-    enforce_tenant_isolation(
-        context,
-        (
-            DocumentChunk(
-                chunk_id="chunk-02",
-                tenant_id="tenant-other",
-                content="Non dovrebbe superare il gate.",
-                metadata={"scope": "public"},
-            ),
-        ),
-        strict=True,
-    )
-except TenantIsolationError as error:
-    print(error)
 ```
 
-Il messaggio usa l'ID del chunk e la motivazione del rifiuto, senza esporre il
-contenuto del documento.
+## API e modelli
 
----
-
-## Esempio di decisione
-
-```mermaid
-%%{init: {'theme':'base','themeVariables': {'actorBkg':'#1E293B','actorBorder':'#64FFDA','actorTextColor':'#F8FAFC','signalColor':'#64FFDA','labelBoxBkgColor':'#7C3AED','labelBoxBorderColor':'#C4B5FD','labelTextColor':'#FFFFFF','loopTextColor':'#F8FAFC','noteBkgColor':'#0F766E','noteBorderColor':'#5EEAD4','noteTextColor':'#FFFFFF','fontFamily':'monospace'}}}%%
-sequenceDiagram
-    autonumber
-    participant R as Retriever
-    participant G as Tenant Guard
-    participant L as LLM
-
-    R->>G: chunk[] + TenantContext
-
-    loop Per ogni chunk
-        G->>G: valida tenant_id
-        alt ID diverso
-            G-->>R: reject + +1 blocked
-        else ID uguale
-            G->>G: valida scope
-            alt Scope autorizzato
-                G-->>R: keep
-            else Scope vietato
-                G-->>R: reject + +1 blocked
-            end
-        end
-    end
-
-    R->>L: solo chunk ammessi
-```
-
-### Modalità disponibili
+Le API principali sono disponibili dal package:
 
 ```python
-# Filter mode: continua e restituisce il conteggio dei blocchi
-allowed, blocked_count = enforce_tenant_isolation(context, chunks)
-
-# Strict mode: solleva TenantIsolationError al primo chunk non valido
-allowed, blocked_count = enforce_tenant_isolation(
-    context,
-    chunks,
-    strict=True,
+from rag_tenant_guard import (
+    DocumentChunk,
+    GuardResult,
+    RedactionMatch,
+    TenantContext,
+    TenantIsolationError,
+    enforce_tenant_isolation,
+    guard_chunks,
+    redact_pii,
 )
 ```
 
-> Quando `allowed_scopes` è una frozenset vuota, il controllo scope viene ignorato.
-> Per un RAG multi-tenant, configura sempre gli scope autorizzati.
+- `TenantContext`: tenant corrente e scope consentiti.
+- `DocumentChunk`: testo, tenant, metadati e score del chunk.
+- `GuardResult`: tenant, chunk ammessi, numero di chunk bloccati e occorrenze redatte.
+- `RedactionMatch`: intervallo e tipo di una corrispondenza trovata.
+- `enforce_tenant_isolation`: applica i controlli tenant/scope senza redazione e
+  restituisce `(chunk_ammessi, numero_bloccati)`.
+- `redact_pii`: restituisce il testo redatto e le corrispondenze individuate.
 
----
+`TenantContext` è immutabile e usa un `frozenset` per gli scope. I modelli
+`DocumentChunk` e `GuardResult` sono dataclass `frozen` con `slots`.
 
-## Modelli principali
+## Sviluppo e test
 
-```text
-TenantContext
-├── tenant_id: str
-└── allowed_scopes: frozenset[str]
-
-DocumentChunk
-├── chunk_id: str
-├── tenant_id: str
-├── content: str
-├── metadata: dict[str, str]
-└── score: float
-
-GuardResult
-├── tenant_id: str
-├── allowed_chunks: tuple[DocumentChunk, ...]
-├── blocked_count: int
-└── redactions_count: int
-```
-
-Eccezioni disponibili:
-
-- `GuardError`
-- `InvalidTenantError`
-- `TenantIsolationError`
-
-Modello dati PII:
-
-- `RedactionMatch`
-
-`RedactionMatch` è il modello dati relativo alle occorrenze PII, ma il motore di
-redazione e l'orchestratore completo non sono ancora implementati.
-
----
-
-## Struttura del progetto
-
-```text
-rag-tenant-guard/
-├── src/
-│   └── rag_tenant_guard/
-│       ├── __init__.py
-│       ├── isolation.py
-│       └── models.py
-├── tests/
-│   ├── __init__.py
-│   └── test_isolation.py
-├── pyproject.toml
-├── LICENSE
-└── README.md
-```
-
----
-
-## Qualita e sviluppo
-
-Il progetto usa Python 3.12, Ruff, Mypy strict e pytest.
+Il progetto usa Ruff, Mypy in modalità strict e pytest:
 
 ```bash
 ruff format --check src tests
 ruff check src tests
-mypy src
+mypy src tests
 pytest
 ```
 
-Il pacchetto non ha dipendenze runtime:
-
-```toml
-dependencies = []
-requires-python = ">=3.12"
-```
-
----
-
 ## Roadmap
 
-- [x] Dataclass immutabili e gerarchia delle eccezioni
+- [x] Dataclass e gerarchia delle eccezioni
 - [x] Validazione tenant e scope
-- [x] Modalita filter e strict
-- [ ] Motore deterministico PII
-- [ ] Redazione dei chunk prima del prompt
-- [ ] Risultato end-to-end tramite `GuardResult`
+- [x] Modalità filter e strict
+- [x] Redazione PII deterministica con gestione delle corrispondenze sovrapposte
+- [x] Pipeline end-to-end con `guard_chunks` e `GuardResult`
 - [ ] CLI per ispezione locale
 - [ ] CI su GitHub Actions
-
----
 
 ## Licenza
 
 Distribuito con licenza [MIT](LICENSE).
-
-<div align="center">
-
-**Dati degli altri tenant = mai nel tuo prompt.**
-
-</div>
