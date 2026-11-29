@@ -1,0 +1,2 @@
+[console_scripts]
+rag-tenant-guard = rag_tenant_guard.cli:main
